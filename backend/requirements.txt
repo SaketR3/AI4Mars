@@ -1,3 +1,17 @@
 fastapi[standard]
 pymongo[srv]
+fastapi[standard]
+pymongo[srv]
+torch
+torchvision  
+transformers
+huggingface_hub
+Pillow
+numpy
 python-dotenv
+pytest 
+httpx
+pytest-mock
+pytest-dotenv
+motor
+nest_asyncio
