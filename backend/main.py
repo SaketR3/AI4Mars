@@ -1,5 +1,6 @@
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.responses import StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pymongo.mongo_client import MongoClient
 from pymongo.server_api import ServerApi
 import torch
@@ -15,6 +16,7 @@ import os
 from datetime import datetime
 from bson import Binary, ObjectId
 from motor.motor_asyncio import AsyncIOMotorClient
+import base64
 
 """
 # FOR SAKET'S PRs: 100% TEST COVERAGE, ALL CODE HAS BEEN TESTED
@@ -245,6 +247,19 @@ image_collection = db.images
 
 app = FastAPI()
 
+origins = [
+    "http://localhost:5173",
+    "http://localhost:3000",
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 @app.get("/")
 async def root():
@@ -269,23 +284,22 @@ async def prediction_endpoint(file: UploadFile = File(...)):
     return StreamingResponse(img_buffer, media_type="image/png")
 
 
-@app.get("/api/v1/photos")
+@app.get("/photos")
 def list_photos():
-    db = client["ai4mars"]
-    photos_collection = db["photos"]
-
     # Get all photos from collection
-    photos = list(photos_collection.find().limit(1000))
+    photos = list(image_collection.find().limit(1000))
 
-    # Convert ObjectId to string for JSON serialization
     for photo in photos:
         photo["_id"] = str(photo["_id"])
+        binary_image_data = photo["image_data"]
+        base64_image_data = base64.b64encode(binary_image_data).decode('utf-8')
+        photo["image_data"] = base64_image_data
 
     return {"photos": photos}
 
 
 # Get single photo by ID
-@app.get("/api/v1/photos/{photo_id}")
+@app.get("/photos/{photo_id}")
 def get_photo(photo_id: str):
     db = client["ai4mars"]
     photos_collection = db["photos"]
