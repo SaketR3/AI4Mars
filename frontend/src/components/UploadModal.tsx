@@ -10,7 +10,8 @@ interface UploadModalProps {
   onUploadComplete: (
     originalUrl: string,
     segmentedUrl: string,
-    newId: any
+    originalId: string,
+    segmentedId: string
   ) => void;
 }
 
@@ -24,7 +25,8 @@ export function UploadModal({
   const [segmentedUrl, setSegmentedUrl] = useState<string>("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [isCloseHovered, setIsCloseHovered] = React.useState(false);
-  const [newId, setNewId] = useState();
+  const [originalPhotoId, setOriginalPhotoId] = useState<string>("");
+  const [segmentedPhotoId, setSegmentedPhotoId] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   async function uploadImage(url: string, { arg }: { arg: { file: File } }) {
@@ -43,9 +45,31 @@ export function UploadModal({
     return response.json();
   }
 
+  async function predictImage(url: string, { arg }: { arg: { file: File } }) {
+    const formData = new FormData();
+    formData.append("file", arg.file);
+
+    const response = await fetch(url, {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!response.ok) {
+      throw new Error("Didn't segment image");
+    }
+
+    // IMPORTANT: Return blob, not JSON
+    return response.blob();
+  }
+
   const { trigger: uploadTrigger } = useSWRMutation(
     "http://localhost:8000/upload-image/",
     uploadImage
+  );
+
+  const { trigger: predictTrigger } = useSWRMutation(
+    "http://localhost:8000/predict",
+    predictImage
   );
 
   const handleFileSelect = async (
@@ -57,33 +81,49 @@ export function UploadModal({
       const url = URL.createObjectURL(file);
       setPreviewUrl(url);
       setSegmentedUrl("");
-
-      // MINSUK & TIANBAI
-      // YOUR IMAGE SEGMENTATION & UPLOADING TO DATABASE CODE CAN GO IN (& AROUND) HERE
-      // PLEASE USE useSWRMutation!
-      try {
-        const res = await uploadTrigger({ file });
-        if (res && res.file_id) {
-          setNewId(res.file_id);
-        }
-      } catch (error) {
-        console.error("Error uploading image:", error);
-      }
-
-      // Mock API call for semantic segmentation
       setIsProcessing(true);
 
-      // Simulate API processing time
-      setTimeout(() => {
-        setSegmentedUrl(url);
+      try {
+        // STEP 1: Upload Original Image to DB
+        const uploadRes = await uploadTrigger({ file });
+        if (uploadRes && uploadRes.file_id) {
+          setOriginalPhotoId(uploadRes.file_id);
+        }
+
+        // STEP 2: Send Original to /predict to get Segmented BLOB
+        const segmentedBlob = await predictTrigger({ file });
+        const segUrl = URL.createObjectURL(segmentedBlob);
+        setSegmentedUrl(segUrl);
+
+        // STEP 3: Upload Segmented Blob to DB as a new file
+        // Create a File object from the Blob to match the upload interface
+        const segmentedFile = new File(
+          [segmentedBlob],
+          `segmented_${file.name}`,
+          { type: "image/png" }
+        );
+
+        const segUploadRes = await uploadTrigger({ file: segmentedFile });
+        if (segUploadRes && segUploadRes.file_id) {
+          setSegmentedPhotoId(segUploadRes.file_id);
+        }
+      } catch (error) {
+        console.error("Error processing image:", error);
+      } finally {
         setIsProcessing(false);
-      }, 2000);
+      }
     }
   };
 
   const handleUpload = () => {
-    if (previewUrl && segmentedUrl) {
-      onUploadComplete(previewUrl, segmentedUrl, newId);
+    // Only proceed if we have both URLs and both Database IDs
+    if (previewUrl && segmentedUrl && originalPhotoId && segmentedPhotoId) {
+      onUploadComplete(
+        previewUrl,
+        segmentedUrl,
+        originalPhotoId,
+        segmentedPhotoId
+      );
       handleClose();
     }
   };
@@ -92,6 +132,8 @@ export function UploadModal({
     setSelectedFile(null);
     setPreviewUrl("");
     setSegmentedUrl("");
+    setOriginalPhotoId("");
+    setSegmentedPhotoId("");
     setIsProcessing(false);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -334,11 +376,7 @@ export function UploadModal({
                     <img
                       src={segmentedUrl}
                       alt="Segmented"
-                      style={{
-                        ...imagePreviewStyle,
-                        filter:
-                          "hue-rotate(120deg) saturate(2) brightness(0.9)",
-                      }}
+                      style={imagePreviewStyle}
                     />
                     <div style={badgeStyle}>Segmented</div>
                   </div>

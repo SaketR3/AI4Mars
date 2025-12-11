@@ -47,7 +47,10 @@ export default function App() {
           (photo: BackendPhotoData) => ({
             _id: photo._id,
             url: `data:${photo.content_type};base64,${photo.image_data}`,
-            type: "original",
+            type:
+              photo.filename && photo.filename.startsWith("segmented_")
+                ? "segmented"
+                : "original",
           })
         );
 
@@ -63,18 +66,20 @@ export default function App() {
   const handleUploadComplete = (
     originalUrl: string,
     segmentedUrl: string,
-    newId: any
+    originalId: string,
+    segmentedId: string
   ) => {
     const originalPhoto: Photo = {
-      _id: newId,
+      _id: originalId,
       url: originalUrl,
       type: "original",
     };
     const segmentedPhoto: Photo = {
-      _id: `segmented-${Date.now()}`,
+      _id: segmentedId,
       url: segmentedUrl,
       type: "segmented",
     };
+    // Add both new photos to the state immediately
     setPhotos([...photos, originalPhoto, segmentedPhoto]);
   };
 
@@ -377,15 +382,7 @@ export default function App() {
                 <img
                   src={photo.url}
                   alt="Mars rover photo"
-                  style={{
-                    ...imageStyle,
-                    ...(photo.type === "segmented"
-                      ? {
-                          filter:
-                            "hue-rotate(120deg) saturate(2) brightness(0.9)",
-                        }
-                      : {}),
-                  }}
+                  style={imageStyle}
                 />
                 <div
                   style={
