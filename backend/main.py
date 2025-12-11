@@ -353,7 +353,7 @@ async def delete_photo(photo_id: str):
         if not ObjectId.is_valid(photo_id):
             raise HTTPException(status_code=400, detail="Invalid ID format")
 
-        result = await db["photos"].delete_one({"_id": ObjectId(photo_id)})
+        result = image_collection.delete_one({"_id": ObjectId(photo_id)})
 
         if result.deleted_count == 1:
             return {"status": "success", "deleted_id": photo_id}

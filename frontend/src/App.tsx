@@ -6,7 +6,7 @@ import { CustomButton } from "./components/CustomButton";
 import useSWRMutation from "swr/mutation";
 
 interface Photo {
-  id: string;
+  _id: string;
   url: string;
   type: "original" | "segmented";
 }
@@ -45,7 +45,7 @@ export default function App() {
 
         const formattedPhotos: Photo[] = photosResult.photos.map(
           (photo: BackendPhotoData) => ({
-            id: photo._id,
+            _id: photo._id,
             url: `data:${photo.content_type};base64,${photo.image_data}`,
             type: "original",
           })
@@ -60,25 +60,76 @@ export default function App() {
     fetchAndProcessPhotos();
   }, []);
 
-  const handleUploadComplete = (originalUrl: string, segmentedUrl: string) => {
+  const handleUploadComplete = (
+    originalUrl: string,
+    segmentedUrl: string,
+    newId: any
+  ) => {
     const originalPhoto: Photo = {
-      id: `original-${Date.now()}`,
+      _id: newId,
       url: originalUrl,
       type: "original",
     };
     const segmentedPhoto: Photo = {
-      id: `segmented-${Date.now()}`,
+      _id: `segmented-${Date.now()}`,
       url: segmentedUrl,
       type: "segmented",
     };
     setPhotos([...photos, originalPhoto, segmentedPhoto]);
   };
 
-  const handleDeletePhoto = (photoId: string) => {
-    setPhotos(photos.filter((p) => p.id !== photoId));
+  async function deletePhoto(
+    url: RequestInfo | URL,
+    { arg }: { arg: { photoId: string } }
+  ) {
+    const { photoId } = arg;
+    const response = await fetch(`${url}/${photoId}`, {
+      method: "DELETE",
+      headers: {
+        "Content-Type": "application/json",
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`Didn't delete photo: ${response.statusText}`);
+    }
+
+    return response.json();
+  }
+
+  const { trigger: deletePhotoTrigger } = useSWRMutation(
+    "http://localhost:8000/photos",
+    deletePhoto
+  );
+
+  const handleDeletePhoto = async (photoId: string) => {
+    setPhotos(photos.filter((p) => p._id !== photoId));
 
     // MADHAV YOUR IMAGE DELETING CODE CAN GO IN (& AROUND) HERE
     // PLEASE USE useSWRMutation!
+
+    try {
+      await deletePhotoTrigger({ photoId });
+    } catch (error) {
+      // Restore the photo in the UI
+      console.error("Didn't delete photo:", error);
+      // Refetch photos to restore correct state
+      try {
+        const photosResult = await photoTrigger();
+        if (photosResult && photosResult.photos) {
+          const formattedPhotos: Photo[] = photosResult.photos.map(
+            (photo: BackendPhotoData) => ({
+              _id: photo._id,
+              url: `data:${photo.content_type};base64,${photo.image_data}`,
+              type: "original",
+            })
+          );
+          setPhotos(formattedPhotos);
+        }
+      } catch (fetchError) {
+        console.error("Didn't restore photos after delete error:", fetchError);
+      }
+    }
   };
 
   const containerStyle: CSSProperties = {
@@ -314,13 +365,13 @@ export default function App() {
           <div style={getGridStyle()}>
             {photos.map((photo) => (
               <div
-                key={photo.id}
+                key={photo._id}
                 onClick={() => setSelectedPhoto(photo)}
                 style={{
                   ...photoCardStyle,
-                  ...(hoveredPhotoId === photo.id ? photoCardHoverStyle : {}),
+                  ...(hoveredPhotoId === photo._id ? photoCardHoverStyle : {}),
                 }}
-                onMouseEnter={() => setHoveredPhotoId(photo.id)}
+                onMouseEnter={() => setHoveredPhotoId(photo._id)}
                 onMouseLeave={() => setHoveredPhotoId(null)}
               >
                 <img
@@ -338,7 +389,7 @@ export default function App() {
                 />
                 <div
                   style={
-                    hoveredPhotoId === photo.id
+                    hoveredPhotoId === photo._id
                       ? overlayVisibleStyle
                       : overlayStyle
                   }
@@ -363,7 +414,7 @@ export default function App() {
           isOpen={!!selectedPhoto}
           onClose={() => setSelectedPhoto(null)}
           imageUrl={selectedPhoto.url}
-          onDelete={() => handleDeletePhoto(selectedPhoto.id)}
+          onDelete={() => handleDeletePhoto(selectedPhoto._id)}
         />
       )}
 

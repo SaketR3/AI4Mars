@@ -2,11 +2,16 @@ import * as React from "react";
 import { useState, useRef, type CSSProperties } from "react";
 import { CustomDialog, DialogHeader, DialogTitle } from "./CustomDialog";
 import { CustomButton } from "./CustomButton";
+import useSWRMutation from "swr/mutation";
 
 interface UploadModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onUploadComplete: (originalUrl: string, segmentedUrl: string) => void;
+  onUploadComplete: (
+    originalUrl: string,
+    segmentedUrl: string,
+    newId: any
+  ) => void;
 }
 
 export function UploadModal({
@@ -19,9 +24,33 @@ export function UploadModal({
   const [segmentedUrl, setSegmentedUrl] = useState<string>("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [isCloseHovered, setIsCloseHovered] = React.useState(false);
+  const [newId, setNewId] = useState();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+  async function uploadImage(url: string, { arg }: { arg: { file: File } }) {
+    const formData = new FormData();
+    formData.append("file", arg.file);
+
+    const response = await fetch(url, {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!response.ok) {
+      throw new Error("Didn't upload image");
+    }
+
+    return response.json();
+  }
+
+  const { trigger: uploadTrigger } = useSWRMutation(
+    "http://localhost:8000/upload-image/",
+    uploadImage
+  );
+
+  const handleFileSelect = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = event.target.files?.[0];
     if (file) {
       setSelectedFile(file);
@@ -32,6 +61,14 @@ export function UploadModal({
       // MINSUK & TIANBAI
       // YOUR IMAGE SEGMENTATION & UPLOADING TO DATABASE CODE CAN GO IN (& AROUND) HERE
       // PLEASE USE useSWRMutation!
+      try {
+        const res = await uploadTrigger({ file });
+        if (res && res.file_id) {
+          setNewId(res.file_id);
+        }
+      } catch (error) {
+        console.error("Error uploading image:", error);
+      }
 
       // Mock API call for semantic segmentation
       setIsProcessing(true);
@@ -46,7 +83,7 @@ export function UploadModal({
 
   const handleUpload = () => {
     if (previewUrl && segmentedUrl) {
-      onUploadComplete(previewUrl, segmentedUrl);
+      onUploadComplete(previewUrl, segmentedUrl, newId);
       handleClose();
     }
   };
